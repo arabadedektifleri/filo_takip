@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+!DOCTYPE html>
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
@@ -189,6 +189,13 @@
         <div class="category-header">1. CİRO VE HASILAT (GÜNLÜK & AYLIK)</div>
         <div class="grid-fleet" id="grid-ciro"></div>
         <div class="total-bar" id="tot-ciro">Ciro Toplamı: 0 TL</div>
+    </div>
+
+    <!-- YENİ: ŞOFÖR CİRO İSTATİSTİKLERİ -->
+    <div class="category c-ciro">
+        <div class="category-header">👤 ŞOFÖR CİRO İSTATİSTİKLERİ (isme tıkla)</div>
+        <div class="grid-fleet" id="grid-sofor"></div>
+        <div class="total-bar" id="tot-sofor">Şoför Toplamı: 0 TL</div>
     </div>
 
     <div class="category c-yakit">
@@ -399,6 +406,8 @@
 
                 document.getElementById(`tot-${cat}`).innerText = `Kategori Toplamı: ${catSum.toLocaleString('tr-TR')} TL`;
             });
+
+            renderSoforStats(currentMonth);
         }
 
         function showDetail(cat, plaka, month) {
@@ -440,8 +449,103 @@
             }
         }
 
+        // --- ŞOFÖR İSTATİSTİKLERİ ---
+        const gunAdlari = ['Paz','Pzt','Sal','Çar','Per','Cum','Cmt'];
+        const tl = n => n.toLocaleString('tr-TR') + ' TL';
+        const yerelTarih = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+        const gunAy = s => s.slice(8,10) + '.' + s.slice(5,7);
+        const toplam = arr => arr.reduce((a, b) => a + b.amount, 0);
+
+        function haftaAraligi(d) {
+            const bas = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+            bas.setDate(bas.getDate() - ((bas.getDay() + 6) % 7)); // Pazartesi
+            const son = new Date(bas);
+            son.setDate(son.getDate() + 6);
+            return [yerelTarih(bas), yerelTarih(son)];
+        }
+
+        function soforCirolari(name) {
+            return fleetData.filter(x => x.cat === 'ciro' && x.sofor === name);
+        }
+
+        function renderSoforStats(month) {
+            const grid = document.getElementById('grid-sofor');
+            grid.innerHTML = '';
+            const today = yerelTarih(new Date());
+            const [h1, h2] = haftaAraligi(new Date());
+            let genel = 0;
+
+            soforler.forEach(name => {
+                const items = soforCirolari(name);
+                const ay = toplam(items.filter(x => x.date.startsWith(month)));
+                const bugun = toplam(items.filter(x => x.date === today));
+                const hafta = toplam(items.filter(x => x.date >= h1 && x.date <= h2));
+                genel += ay;
+
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.onclick = () => showSoforDetail(name, month);
+                card.innerHTML = `
+                    <div class="card-title">${name}</div>
+                    <div class="card-value">${tl(ay)}</div>
+                    <div class="card-sub">Bugün: <b>${tl(bugun)}</b><br>Bu hafta: <b>${tl(hafta)}</b></div>`;
+                grid.appendChild(card);
+            });
+
+            document.getElementById('tot-sofor').innerText = `Şoförler Toplamı (seçili ay): ${tl(genel)}`;
+        }
+
+        function showSoforDetail(name, month) {
+            const items = soforCirolari(name);
+            const today = yerelTarih(new Date());
+            const [h1, h2] = haftaAraligi(new Date());
+            const ayItems = items.filter(x => x.date.startsWith(month));
+
+            const kutu = (baslik, tutar) => `
+                <div style="flex:1; min-width:130px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:10px; text-align:center;">
+                    <div style="font-size:12px; color:#475569;">${baslik}</div>
+                    <div style="font-size:18px; font-weight:bold; color:#16a34a;">${tl(tutar)}</div>
+                </div>`;
+
+            const haftalar = {}, gunler = {};
+            ayItems.forEach(x => {
+                const [bas, son] = haftaAraligi(new Date(x.date + 'T00:00:00'));
+                if (!haftalar[bas]) haftalar[bas] = { son: son, toplam: 0 };
+                haftalar[bas].toplam += x.amount;
+                gunler[x.date] = (gunler[x.date] || 0) + x.amount;
+            });
+
+            let html = `<div style="display:flex; gap:10px; flex-wrap:wrap; margin:10px 0;">
+                ${kutu('Bugün', toplam(items.filter(x => x.date === today)))}
+                ${kutu('Bu Hafta (' + gunAy(h1) + ' - ' + gunAy(h2) + ')', toplam(items.filter(x => x.date >= h1 && x.date <= h2)))}
+                ${kutu('Seçili Ay (' + month + ')', toplam(ayItems))}
+            </div>`;
+
+            if (ayItems.length === 0) {
+                html += '<p style="color:#64748b;">Seçili ay için bu şoföre ait ciro kaydı yok.</p>';
+            } else {
+                html += '<b>Haftalık (seçili ay içindeki kısım)</b><table><thead><tr><th>Hafta</th><th>Ciro</th></tr></thead><tbody>';
+                Object.keys(haftalar).sort().forEach(k => {
+                    html += `<tr><td>${gunAy(k)} - ${gunAy(haftalar[k].son)}</td><td><b>${tl(haftalar[k].toplam)}</b></td></tr>`;
+                });
+                html += '</tbody></table><br><b>Günlük</b><table><thead><tr><th>Gün</th><th>Ciro</th></tr></thead><tbody>';
+                Object.keys(gunler).sort().forEach(k => {
+                    const g = gunAdlari[new Date(k + 'T00:00:00').getDay()];
+                    html += `<tr><td>${gunAy(k)} ${g}</td><td><b>${tl(gunler[k])}</b></td></tr>`;
+                });
+                html += '</tbody></table>';
+            }
+
+            document.getElementById('detailTitle').innerText = `${name} - Ciro İstatistikleri`;
+            document.getElementById('detailTable').innerHTML = html;
+            const panel = document.getElementById('detailPanel');
+            panel.style.display = 'block';
+            panel.scrollIntoView({ behavior: 'smooth' });
+        }
+
         // İlk Yükleme
         initLists();
     </script>
 </body>
 </html>
+
